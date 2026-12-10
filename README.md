@@ -5,7 +5,9 @@ Clash of Clans bot with a window, for Google Play Games on PC or Android over AD
 
 ## Setup (once)
 
-1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
+1. Install **Python 3.12** from python.org (tick "Add python.exe to PATH"; Python 3.10+ is also
+   supported). The setup and build scripts prefer Python 3.12 when it is installed; the run script
+   uses it too.
 2. Double-click **`setup.bat`**. It installs the packages from `requirements.txt` (no virtual
    environment), checks everything with `tools/check_setup.py` and can put a **Coc-Bot** shortcut on
    the desktop.

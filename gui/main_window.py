@@ -25,7 +25,7 @@ from bot.flow import BY_KEY
 from bot.modes.common import cancel_shutdown
 from bot.runner import Runner, missing_templates
 from gui import theme as T
-from gui.bridge import Bridge, Hotkeys, setup_logging
+from gui.bridge import Bridge, Hotkeys, set_verbose_logging, setup_logging
 from gui.components import Banner, Button, Pill, label
 from gui.options_panel import OptionsPanel
 from gui.logs_tab import LogsTab
@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self.bridge = Bridge()
         setup_logging(self.bridge)
         self.settings = config.load_settings()
+        set_verbose_logging(self.settings.get("verbose_logging", False))
         self.accounts = config.load_accounts()
         profile.use(self.settings.get("profile", profile.name))
         vision.templates.reload()
@@ -434,6 +435,7 @@ class MainWindow(QMainWindow):
 
     def save(self, quiet=True):
         self.collect()
+        set_verbose_logging(self.settings.get("verbose_logging", False))
         try:
             config.save_settings(self.settings)
             config.save_accounts(self.accounts)

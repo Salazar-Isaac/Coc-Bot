@@ -44,6 +44,13 @@ def setup_logging(bridge):
     log.addHandler(f)
 
 
+def set_verbose_logging(enabled):
+    level = logging.DEBUG if enabled else logging.INFO
+    for handler in logging.getLogger("bot").handlers:
+        if isinstance(handler, QtLogHandler):
+            handler.setLevel(level)
+
+
 class Hotkeys:
     """Global F8/F9/F10 (configurable) that work while the game is in front."""
 

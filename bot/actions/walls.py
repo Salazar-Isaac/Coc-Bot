@@ -1,4 +1,4 @@
-"""Wall upgrades: many walls at once, paid with gold and with elixir - only while a builder is free.
+"""Wall upgrades: many walls at once, paid with elixir first and then gold.
 
 The Build panel (sorted "Cost Min") lists the walls per level, priced per wall and without a time
 ("Wall x 216 - 20,000"). Tapping that row selects a wall of that level (the camera goes to it) and
@@ -349,29 +349,12 @@ def batch(bot, row, res, want, money, bars):
 
 
 # ----------------------------------------------------------------------------- one visit
-def free_builder(bot, account):
-    """Walls only while a builder is free: the builder counter (free / all) on the village."""
-    counter = village.read_counter(bot, "builders")
-    if not counter:
-        bot.sleep(1.0)
-        counter = village.read_counter(bot, "builders")
-    if not counter:
-        log.info("%s: the builders could not be read - no walls now", account["name"])
-        return False
-    if counter[0] <= 0:
-        log.info("%s: no free builder (%d/%d) - no walls now", account["name"], *counter)
-        return False
-    return True
-
-
-def run(bot, account, max_batches=MAX_BATCHES):
+def run(bot, account, max_batches=MAX_BATCHES, allow_protected=False):
     """Put the account's gold and elixir (above what is kept) into walls, the cheapest level first,
-    many walls per batch - only while a builder is free. Returns the number of walls upgraded."""
+    many walls per batch. Walls do not need a free builder. Returns the number of walls upgraded."""
     if not go_home(bot):
         return 0
-    if upgrades.refuse(bot, account, "wall upgrades"):
-        return 0
-    if not free_builder(bot, account):
+    if upgrades.refuse(bot, account, "wall upgrades", allow_protected=allow_protected):
         return 0
     have = loot.home_resources(bot)
     money = budget(bot, have)
@@ -399,8 +382,7 @@ def run(bot, account, max_batches=MAX_BATCHES):
         pages[account["name"]] = row.get("page", 0)
         page = max(0, row.get("page", 0) - 1)
         per = row["cost"]
-        payers = sorted((r for r in RESOURCES if money[r] >= per and (per, r) not in failed),
-                        key=lambda r: -money[r])          # the fuller one first: both get used
+        payers = [r for r in ("elixir", "gold") if money[r] >= per and (per, r) not in failed]
         if not payers:
             break
         res = payers[0]

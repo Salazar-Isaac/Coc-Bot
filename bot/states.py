@@ -281,6 +281,38 @@ def tutorial_bubble(frame):
     return vision.find(frame, "popup/speech_corner", any_brightness=True)
 
 
+EVENT_REWARD_TITLE = (700, 140, 520, 120)
+EVENT_REWARD_COUNT = (440, 790, 430, 90)
+EVENT_REWARD_POINTS = {"left": (584, 580), "middle": (976, 580)}
+
+
+def handle_event_reward(bot, frame):
+    """Choose event currency until its 1000 cap, then take the middle reward."""
+    title = " ".join(t for t, conf, _ in vision.text_reader.read(frame, space.region(*EVENT_REWARD_TITLE))
+                     if conf >= 0.6)
+    if "pickareward" not in re.sub(r"[^a-z]", "", title.lower()):
+        bot._event_reward_selected = False
+        return False
+    if getattr(bot, "_event_reward_selected", False):
+        return True
+
+    count_text = " ".join(t for t, conf, _ in vision.text_reader.read(frame, space.region(*EVENT_REWARD_COUNT))
+                          if conf >= 0.6)
+    compact = re.sub(r"[^a-z0-9/]", "", count_text.lower())
+    match = re.search(r"youhave(\d+)/(\d+)", compact)
+    if match:
+        count, limit = map(int, match.groups())
+        choice = "middle" if count >= 1000 else "left"
+        log.info("Event reward: You have %s/%s; choosing the %s option", count, limit, choice)
+    else:
+        choice = "left"
+        log.warning("Event reward count unreadable; choosing the left option to avoid wasting event currency")
+
+    bot.tap(*space.center(*EVENT_REWARD_POINTS[choice]), jitter=2)
+    bot._event_reward_selected = True
+    return True
+
+
 TUTORIAL_TAPS = [            # tutorials that wait for a button instead of a tap on the message
     (("builder", "menu"), "top.builders_menu"),        # "Let's view the new Builder Menu!" -> Build button
 ]
@@ -407,6 +439,8 @@ def go_home(bot, timeout=60.0):
         if state != last:
             log.debug("screen: %s", state)
             last = state
+        if state != "unknown":
+            bot._event_reward_selected = False
         if bot.reloaded and state not in ("home", "reload"):
             loaded_after = bot.reload_at            # the game is loading again after that tap
         if state == "home" and tutorial_bubble(frame):
@@ -423,6 +457,9 @@ def go_home(bot, timeout=60.0):
         if state == "unknown":
             unknown += 1
             if unknown % 3 == 0:     # give animations a moment before tapping blindly
+                if handle_event_reward(bot, frame):
+                    control.sleep(0.45)
+                    continue
                 _close_any_popup(bot, frame)
         else:
             unknown = 0

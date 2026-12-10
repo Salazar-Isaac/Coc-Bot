@@ -33,7 +33,7 @@ from ..core import vision
 from ..core.control import control
 from ..core.profile import profile
 from ..core.space import space
-from ..states import detect, surrender
+from ..states import detect, handle_event_reward, surrender
 from . import deployzone
 
 log = logging.getLogger("bot")
@@ -983,16 +983,28 @@ def finish_battle(bot, seconds, started=None):
     run to the game's 3 minutes). Returns True once the results screen is showing."""
     end = (time.monotonic() if started is None else started) + seconds
     while time.monotonic() < end:
-        if detect(bot.shot()) == "results":
+        frame = bot.shot()
+        state = detect(frame)
+        if state != "unknown":
+            bot._event_reward_selected = False
+        if state == "results":
             return True
+        if state == "unknown" and handle_event_reward(bot, frame):
+            control.sleep(0.6)
+            continue
         control.sleep(0.6)
     give_up = time.monotonic() + 25
     tries = 0
     while time.monotonic() < give_up:
         frame = bot.shot()
         state = detect(frame)
+        if state != "unknown":
+            bot._event_reward_selected = False
         if state == "results":
             return True
+        if state == "unknown" and handle_event_reward(bot, frame):
+            control.sleep(0.6)
+            continue
         if state in ("battle", "unknown", "confirm"):
             if state == "confirm":
                 bot.tap_template("battle/confirm_okay", timeout=1)

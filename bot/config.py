@@ -76,6 +76,7 @@ DEFAULT_SETTINGS = {
     "when_full": "switch",                  # "switch" / "wait" / "stop"
     "when_done": "nothing",                 # "nothing" / "close_game" / "shutdown" / "sleep"
     "repeat_rounds": 1,                     # 0 = loop forever over the accounts
+    "verbose_logging": False,
     "donate": {
         "min_elixir_keep": 4000000,         # a round starts if Main's elixir > this + one round's cost (learned)
         "rounds": 0,                        # 0 = until elixir drops below min_elixir_keep

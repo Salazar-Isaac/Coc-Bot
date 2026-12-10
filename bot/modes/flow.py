@@ -54,6 +54,8 @@ def run_flow(bot, state):
                  bot.accounts[start - 1]["name"] if start <= len(bot.accounts) else "?")
     if bot.settings.get("option") == "raid_weekend":
         return _raid_weekends(bot, ctx)
+    if bot.settings.get("option") == "loot_walls":
+        return _loot_walls_current(bot)
     if bot.settings.get("option") in ("upgrade_donate", "loot_donate"):
         _raids(bot, ctx)                               # Raid Weekend on: raid attacks first, then donating
     if bot.settings.get("option") == "upgrade_donate":
@@ -261,9 +263,44 @@ def _loot_current(bot, ctx):
                         attack_plan=cfg.get("attack_plan") or None):
         result = with_recovery(bot, f"loot {acc['name']}",
                                lambda: loot.loot_until_full(bot, acc, keep_going=True,
-                                                            max_attacks=cfg.get("max_attacks", 0)))
+                                                            max_attacks=cfg.get("max_attacks", 0),
+                                                            check_army=cfg.get("check_army", True)))
     if result == "limit":
         log.info("Loot current: %d attacks done", cfg.get("max_attacks", 0))
+
+
+def _loot_walls_current(bot):
+    """Loot and upgrade walls on the open account, without switching accounts or checking its army."""
+    acc = bot.current_acc or next((a for a in bot.accounts if a["name"] == bot.current_account), None)
+    if acc is None:
+        acc = config.new_account("Current account")
+
+    def walls_at_storage_threshold(res):
+        reached = any(
+            (threshold := config.full_at(bot.settings, acc, resource))
+            and res.get(resource) is not None
+            and res[resource] >= threshold
+            for resource in ("gold", "elixir")
+        )
+        if not reached:
+            return False
+        bot.status(account=acc["name"], action=BY_KEY["walls"].title, progress="")
+        return bool(with_recovery(bot, f"walls on {acc['name']}",
+                                  lambda: walls.run(bot, acc, allow_protected=True), attempts=2))
+
+    rounds = bot.settings.get("repeat_rounds", 1)
+    n = 0
+    while rounds == 0 or n < rounds:
+        n += 1
+        log.info("Loot + walls: round %d%s on %s", n, f" of {rounds}" if rounds else "", acc["name"])
+        bot.status(account=acc["name"], action=BY_KEY["attack_all"].title, progress="")
+        while True:
+            result = with_recovery(
+                bot, f"loot {acc['name']}",
+                lambda: loot.loot_until_full(bot, acc, check_army=False,
+                                             on_resources=walls_at_storage_threshold))
+            if result not in ("full", "stuck") or when_full(bot, acc) != "again":
+                break
 
 
 # --- steps that run account by account -----------------------------------------------------------

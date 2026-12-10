@@ -73,7 +73,7 @@ class LogsTab(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         card = Card(padding=16)
-        self.level = Segmented([(logging.INFO, "All"), (logging.WARNING, "Warnings"), (logging.ERROR, "Errors")])
+        self.level = Segmented([(logging.DEBUG, "All"), (logging.WARNING, "Warnings"), (logging.ERROR, "Errors")])
         self.level.setFixedWidth(270)
         self.search = QLineEdit()
         self.search.setProperty("role", "search")

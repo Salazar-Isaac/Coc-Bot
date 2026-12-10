@@ -294,8 +294,8 @@ def deploy_spots(frame):
     return spots
 
 
-def _drop_all(bot, spots):
-    """Deploy units across a shuffled set of safe spots, moving outward if a tap does nothing."""
+def _drop_all(bot, spots, same_spot=False):
+    """Deploy units across safe spots, or concentrate on one for stage 2."""
     from .attack import _card, detect_slots
     spots = list(spots)
     if not spots:
@@ -308,21 +308,27 @@ def _drop_all(bot, spots):
     spot_i, dropped = 0, 0
     for k in order:
         cx = keys[k]
-        for _ in range(len(spots)):
+        candidates = ([spot_i] + [i for i in range(len(spots)) if i != spot_i]
+                      if same_spot else None)
+        attempts = candidates if candidates is not None else range(len(spots))
+        for i in attempts:
             before = _card(bot.shot(), cx)
             bot.key(k)
             control.sleep(random.uniform(0.08, 0.2))
-            bot.tap(*spots[spot_i], jitter=6)
+            target_i = i if same_spot else spot_i
+            bot.tap(*spots[target_i], jitter=6)
             control.sleep(random.uniform(0.25, 0.55))
-            spot_i = (spot_i + 1) % len(spots)
             if np.abs(_card(bot.shot(), cx) - before).mean() > 8:
                 dropped += 1
+                spot_i = target_i if same_spot else (target_i + 1) % len(spots)
                 break
+            if not same_spot:
+                spot_i = (spot_i + 1) % len(spots)
     if not order:                                     # no hints read: tap every card instead
         for cx in detect_slots(f):
             bot.tap(cx, space.point(0, 1000)[1], jitter=3)
             control.sleep(random.uniform(0.08, 0.2))
-            bot.tap(*spots[-1], jitter=6)
+            bot.tap(*spots[spot_i if same_spot else -1], jitter=6)
             control.sleep(random.uniform(0.25, 0.55))
             dropped += 1
     return dropped
@@ -369,7 +375,7 @@ def attack(bot):
         stage_start = vision.find(f, "bb/battle_starts") is not None
         if stage_start and stage_seen < 2:
             stage_seen += 1
-            n = _drop_all(bot, deploy_spots(f))
+            n = _drop_all(bot, deploy_spots(f), same_spot=stage_seen == 2)
             log.info("Builder Base stage %d: %d unit(s) deployed", stage_seen, n)
             control.sleep(2.0)
             continue

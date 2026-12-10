@@ -173,12 +173,15 @@ def attack_once(bot, account=None):
     return loot
 
 
-def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=None):
+def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=None, check_army=True,
+                    on_resources=None):
     """Attack until the account's watched storages are full.
     Returns "full", "limit" (max attacks reached), "stuck", "no_army" (no E-Dragon + Clone army) or
     "no_gold" (too little gold to search, even after collecting it).
     keep_going ("Loot current"): attack on even when full, until the attack limit or Stop.
-    between(): called before each attack (the flow may visit another account's builders)."""
+    between(): called before each attack (the flow may visit another account's builders).
+    check_army=False skips army validation and saved-recipe selection.
+    on_resources(res): called after reading home resources; return True to reread them before continuing."""
     s = bot.settings["loot"]
     limit = s["max_attacks_per_account"] if max_attacks is None else max_attacks
     attacks = 0
@@ -192,6 +195,9 @@ def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=No
         full, detail = is_full(bot, account, res)
         bot.status(account=account["name"], resources=res, fullness=detail)
         log.info("%s: %s", account["name"], _fmt_full(detail))
+        if on_resources is not None and on_resources(res):
+            before = None
+            continue
         if full and not keep_going:
             return "full"
         if limit and attacks >= limit:
@@ -210,7 +216,7 @@ def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=No
         if between is not None and between():
             before = None                            # been away: the storages are read afresh
             continue
-        if not ensure_army(bot, account):        # only now: the account really is going to attack
+        if check_army and not ensure_army(bot, account):  # only now: the account really is going to attack
             return "no_army"
         try:
             if attack_once(bot, account) is not None:
