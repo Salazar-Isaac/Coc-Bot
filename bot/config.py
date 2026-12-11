@@ -173,7 +173,8 @@ def full_at(settings, account, resource):
     """The amount at which `resource` counts as full for this account:
     1. the account's own "full at" (Accounts page), else
     2. its measured storage capacity minus the margin (Loot page, default 5 lakh), else
-    3. the Town Hall table."""
+    3. the Town Hall table. If the selected table has no entry for an unknown Town Hall,
+    use the measured capacity when available."""
     own = (account.get("full_at") or {}).get(resource, 0)
     if own:
         return own
@@ -186,6 +187,9 @@ def full_at(settings, account, resource):
     th = str(account.get("th") or "")
     if th in table:
         return table[th][resource]
+    if cap:
+        margin = (lo.get("full_margin") or {}).get(resource, DEFAULT_MARGIN[resource])
+        return max(1, cap - margin)
     return 0   # unknown -> never "full" by value (the stuck-attack rule still applies)
 
 

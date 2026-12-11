@@ -116,5 +116,8 @@ class Runner(threading.Thread):
             stats = self.bot.stats if self.bot else {}
             log.info("Run %s after %.0f min. Attacks: %s, searches: %s", reason, mins,
                      stats.get("attacks", 0), stats.get("searches", 0))
+            loot = stats.get("loot", {})
+            log.info("Session attack-cycle resource change (net): gold %s, elixir %s",
+                     f"{loot.get('gold', 0):+,}", f"{loot.get('elixir', 0):+,}")
             self.on_status(running=False)
             self.on_finished(reason)

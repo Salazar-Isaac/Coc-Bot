@@ -33,7 +33,7 @@ from ..core import vision
 from ..core.control import control
 from ..core.profile import profile
 from ..core.space import space
-from ..states import detect, handle_event_reward, surrender
+from ..states import detect, handle_bonus_reward, handle_event_reward, surrender
 from . import deployzone
 
 log = logging.getLogger("bot")
@@ -541,6 +541,56 @@ def _earthquake_points(centre, width, height, count=11, radius=48):
     return points
 
 
+def _deploy_counted_spells(bot, cx, points, count):
+    """Deploy a spell stack one at a time, confirming each count decrease before another tap."""
+    remaining = count
+    missed = 0
+    for point in points:
+        if remaining <= 0:
+            break
+        frame = bot.shot()
+        if slot_empty(frame, cx):
+            remaining = 0
+            break
+        before = read_count(frame, cx)
+        if before is None:
+            log.warning("Spell count became unreadable; stopping to avoid extra or misdirected taps")
+            break
+        if before <= 0:
+            remaining = 0
+            break
+        if before > remaining:
+            log.warning("Spell count increased unexpectedly from %d to %d; stopping safely", remaining, before)
+            break
+        remaining = before
+        bot.tap(*point, jitter=0)
+
+        deadline = time.monotonic() + 0.75
+        after = before
+        while time.monotonic() < deadline:
+            frame = bot.shot()
+            if slot_empty(frame, cx):
+                after = 0
+                break
+            after = read_count(frame, cx)
+            if after is not None and after < before:
+                break
+            time.sleep(0.08)
+        if after is None:
+            log.warning("Spell count unreadable after a tap; stopping with %d spell(s) unverified", remaining)
+            break
+        if after >= before:
+            missed += 1
+            log.warning("Spell tap at %s did not consume a spell (%d/%d missed attempts)",
+                        point, missed, 3)
+            if missed >= 3:
+                break
+            continue
+        remaining = after
+        missed = 0
+    return count - remaining, remaining
+
+
 def _template_card_step(template, frame, slots, by_key):
     """Find an optional troop card by its captured troop-bar icon template."""
     if not vision.templates.has(template):
@@ -559,7 +609,16 @@ def _template_card_step(template, frame, slots, by_key):
     return None
 
 
-def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, card_of, ring, centre):
+def _card_for_step(step, slots, by_key):
+    """Resolve a keyed PC card exactly; only use its slot when there is no key hint."""
+    key = (step.get("key") or "").lower()
+    if by_key and key:
+        return by_key.get(key)
+    n = step.get("slot")
+    return slots[n - 1] if isinstance(n, int) and 1 <= n <= len(slots) else None
+
+
+def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, card_of, ring, centre, fixes):
     """Deploy the primary troop and heroes around the base, then optional units, siege, and Earthquakes."""
     points = plan["points"]
     handled = {str(step.get("key") or "").lower() for step in steps}
@@ -587,7 +646,9 @@ def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, ca
                      slots.index(cx) + 1, step.get("key") or "(tap)")
             if select(bot, step, slots):
                 spots = ring or [space.center(*p) for p in points.get(step.get("points", "ring"), [])]
-                if _drop(bot, cx, spots, centre, single=True):
+                if _drop(bot, cx, spots, centre, single=True, fixes=fixes,
+                         reselect=lambda st=step: select(bot, st, slots)):
+                    log.info("Siege machine deployed from troop-bar slot %d", slots.index(cx) + 1)
                     return True
         log.warning("No siege machine was found in the troop bar")
         return False
@@ -627,7 +688,8 @@ def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, ca
     if point_count is not None:
         troop_spots = _spread(troop_spots, min(point_count, len(troop_spots)))
     log.info("Deploying primary troop by individual taps clockwise around the base")
-    if not _drop(bot, main_card, troop_spots, centre):
+    if not _drop(bot, main_card, troop_spots, centre, fixes=fixes,
+                 reselect=lambda st=main: select(bot, st, slots)):
         log.warning("Primary troop could not be deployed around the base")
         deploy_siege()
         return handled
@@ -645,18 +707,26 @@ def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, ca
         if not select(bot, optional_step, slots):
             continue
         spots = ring or [space.center(*p) for p in points.get(definition.get("points", "ring"), [])]
-        _drop(bot, cx, spots, centre)
+        if not _drop(bot, cx, spots, centre, fixes=fixes,
+                     reselect=lambda st=optional_step: select(bot, st, slots)):
+            log.warning("Optional troop %s deployment was not confirmed",
+                        optional_step.get("key") or optional_step.get("slot"))
 
     deploy_siege()
 
+    hero_steps = [step for step in steps if step_type(step) == "hero"]
     heroes = []
-    for step in steps:
-        if step_type(step) != "hero":
-            continue
+    missing_heroes = []
+    for step in hero_steps:
         cx = card_of(step)
-        if cx is not None and not slot_empty(bot.shot(), cx):
+        if cx is None:
+            missing_heroes.append(step.get("key") or str(step.get("slot")))
+        elif not slot_empty(bot.shot(), cx):
             heroes.append((step, cx))
-    random.shuffle(heroes)
+        else:
+            missing_heroes.append(step.get("key") or str(step.get("slot")))
+    log.info("Hero cards detected: %d/%d configured%s", len(heroes), len(hero_steps),
+             f" (not on the bar: {', '.join(missing_heroes)})" if missing_heroes else "")
     hero_spots = _spread(_clockwise_perimeter(ring, centre), len(heroes)) if ring else []
     for index, (step, cx) in enumerate(heroes):
         current = bot.shot()
@@ -670,9 +740,16 @@ def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, ca
         if not spots:
             log.warning("No deploy point configured for hero %s", step.get("key"))
             continue
-        if _drop(bot, cx, spots, centre, single=True):
-            time.sleep(0.15)
-            select(bot, step, slots)
+        if not _drop(bot, cx, spots, centre, single=True, fixes=fixes,
+                     reselect=lambda st=step: select(bot, st, slots)):
+            log.warning("Hero %s deployment was not confirmed; ability was not activated",
+                        step.get("key") or step.get("slot"))
+            continue
+        log.info("Hero %s deployed from troop-bar slot %d",
+                 step.get("key") or step.get("slot"), slots.index(cx) + 1)
+        time.sleep(0.35)
+        if select(bot, step, slots):
+            log.info("Hero %s ability tap sent", step.get("key") or step.get("slot"))
 
     earthquake = next((step for step in steps if step_type(step) == "spell"), None)
     if earthquake:
@@ -681,17 +758,22 @@ def _deploy_perimeter_hero_earthquake(bot, plan, steps, frame, slots, by_key, ca
         if cx is None or slot_empty(current, cx):
             log.warning("Earthquake spell card is not in the deploy bar")
             return handled
-        spell_count = read_count(current, cx)
         if not select(bot, earthquake, slots):
             return handled
-        radius = plan.get("_tuning", {}).get("earthquake_radius", 48)
+        current = bot.shot()
+        spell_count = read_count(current, cx)
         if spell_count is None or spell_count <= 0:
-            log.warning("Could not read Earthquake spell count; deploying the default 11 taps")
-            spell_count = 11
-        spell_points = _earthquake_points(centre, space.w, space.h, count=spell_count, radius=radius)
-        log.info("Deploying %d Earthquake spell(s) in a circle around the base", spell_count)
-        for x, y in spell_points:
-            bot.tap(x, y, jitter=0)
+            log.warning("Earthquake count is unreadable; skipping rather than guessing how many to deploy")
+            return handled
+        radius = plan.get("_tuning", {}).get("earthquake_radius", 48)
+        spell_points = _earthquake_points(
+            centre, space.w, space.h, count=spell_count + 3, radius=radius)
+        log.info("Deploying %d Earthquake spell(s) with count verification", spell_count)
+        deployed, remaining = _deploy_counted_spells(bot, cx, spell_points, spell_count)
+        log.info("Earthquake deployment: %d/%d confirmed; %d remaining",
+                 deployed, spell_count, remaining)
+        if remaining:
+            log.warning("%d Earthquake spell(s) remain undeployed", remaining)
     return handled
 
 
@@ -841,12 +923,7 @@ def deploy(bot, plan):
 
     def card_of(step):
         """X of the card a step uses: by its key hint on PC, else by its slot number."""
-        if by_key:
-            cx = by_key.get((step.get("key") or "").lower())
-            if cx is not None:
-                return cx
-        n = step.get("slot")
-        return slots[n - 1] if isinstance(n, int) and 1 <= n <= len(slots) else None
+        return _card_for_step(step, slots, by_key)
 
     event_slot = event_lavaloon_slot(frame, slots) if s.get("event_lavaloons", False) else None
     event_cx = slots[event_slot - 1] if event_slot is not None else None
@@ -889,7 +966,7 @@ def deploy(bot, plan):
     bot.deploy_started = time.monotonic()       # the battle clock starts here (not while reading the base)
     if plan.get("style") == "perimeter_hero_earthquake":
         handled = _deploy_perimeter_hero_earthquake(
-            bot, plan, active_steps, frame, slots, by_key, card_of, ring, centre)
+            bot, plan, active_steps, frame, slots, by_key, card_of, ring, centre, fixes)
     elif plan.get("style") == "clone_groups" and verify:
         handled = deploy_clone_groups(bot, active_plan, frame, slots, by_key, card_of, ring, centre)
     for step in active_steps:
@@ -987,9 +1064,14 @@ def finish_battle(bot, seconds, started=None):
         state = detect(frame)
         if state != "unknown":
             bot._event_reward_selected = False
+            bot._handled_bonus_reward = None
+            bot._unreadable_bonus_reward = None
         if state == "results":
             return True
         if state == "unknown" and handle_event_reward(bot, frame):
+            control.sleep(0.6)
+            continue
+        if state == "unknown" and handle_bonus_reward(bot, frame):
             control.sleep(0.6)
             continue
         control.sleep(0.6)
@@ -1000,9 +1082,14 @@ def finish_battle(bot, seconds, started=None):
         state = detect(frame)
         if state != "unknown":
             bot._event_reward_selected = False
+            bot._handled_bonus_reward = None
+            bot._unreadable_bonus_reward = None
         if state == "results":
             return True
         if state == "unknown" and handle_event_reward(bot, frame):
+            control.sleep(0.6)
+            continue
+        if state == "unknown" and handle_bonus_reward(bot, frame):
             control.sleep(0.6)
             continue
         if state in ("battle", "unknown", "confirm"):

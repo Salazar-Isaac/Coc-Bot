@@ -35,6 +35,46 @@ class EventRewardTests(unittest.TestCase):
         self.assertEqual(self.bot.taps, [(584, 580)])
 
 
+class BonusRewardOverlayTests(unittest.TestCase):
+    def setUp(self):
+        self.bot = _Bot()
+        self.frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+    def test_claims_star_bonus_by_ocr_button_location(self):
+        with patch.object(states.vision.text_reader, "read", side_effect=[
+                [("Star Bonus Received!", 0.95, (622, 200, 685, 55))],
+                [("Claim", 0.95, (949, 830, 104, 45))]]):
+            self.assertTrue(states.handle_bonus_reward(self.bot, self.frame))
+
+        self.assertEqual(self.bot.taps, [(1001, 852)])
+
+    def test_continues_power_pancakes_by_ocr_button_location(self):
+        with patch.object(states.vision.text_reader, "read", side_effect=[
+                [("Power Pancakes", 0.95, (733, 178, 429, 45))],
+                [("Continue", 0.95, (840, 905, 213, 50))]]):
+            self.assertTrue(states.handle_bonus_reward(self.bot, self.frame))
+
+        self.assertEqual(self.bot.taps, [(946, 930)])
+
+    def test_does_not_repeat_a_tap_while_overlay_persists(self):
+        with patch.object(states.vision.text_reader, "read", side_effect=[
+                [("Star Bonus Received!", 0.95, (622, 200, 685, 55))],
+                [("Claim", 0.95, (949, 830, 104, 45))],
+                [("Star Bonus Received!", 0.95, (622, 200, 685, 55))]]):
+            self.assertTrue(states.handle_bonus_reward(self.bot, self.frame))
+            self.assertTrue(states.handle_bonus_reward(self.bot, self.frame))
+
+        self.assertEqual(self.bot.taps, [(1001, 852)])
+
+    def test_does_not_blind_tap_when_reward_button_is_unreadable(self):
+        with patch.object(states.vision.text_reader, "read", side_effect=[
+                [("Power Pancakes", 0.95, (733, 178, 429, 45))],
+                []]):
+            self.assertTrue(states.handle_bonus_reward(self.bot, self.frame))
+
+        self.assertEqual(self.bot.taps, [])
+
+
 class _Bot:
     def __init__(self):
         self.taps = []

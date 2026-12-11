@@ -269,24 +269,56 @@ def _loot_current(bot, ctx):
         log.info("Loot current: %d attacks done", cfg.get("max_attacks", 0))
 
 
+def _loot_walls_account(bot):
+    acc = bot.current_acc or next((a for a in bot.accounts if a["name"] == bot.current_account), None)
+    if acc is not None:
+        return acc
+
+    player = account_actions.read_player(bot)
+    matches = [a for a in bot.accounts
+               if player and a.get("player") and account_actions.same_name(player, a["player"])]
+    if len(matches) == 1:
+        log.info("Loot + walls: identified the open account from its in-game player name")
+        return matches[0]
+    if len(matches) > 1:
+        log.warning("Loot + walls: the in-game player name matches multiple saved accounts; "
+                    "keeping account identity unknown")
+    return config.new_account("Current account")
+
+
 def _loot_walls_current(bot):
     """Loot and upgrade walls on the open account, without switching accounts or checking its army."""
-    acc = bot.current_acc or next((a for a in bot.accounts if a["name"] == bot.current_account), None)
-    if acc is None:
-        acc = config.new_account("Current account")
+    acc = _loot_walls_account(bot)
+    warned_thresholds = set()
 
     def walls_at_storage_threshold(res):
-        reached = any(
-            (threshold := config.full_at(bot.settings, acc, resource))
-            and res.get(resource) is not None
-            and res[resource] >= threshold
-            for resource in ("gold", "elixir")
-        )
+        reached = False
+        has_threshold = False
+        for resource in ("gold", "elixir"):
+            threshold = config.full_at(bot.settings, acc, resource)
+            if not threshold:
+                if resource not in warned_thresholds:
+                    log.warning("Loot + walls: no %s threshold is available; using spendable resources "
+                                "instead of waiting indefinitely for a threshold", resource)
+                    warned_thresholds.add(resource)
+                continue
+            has_threshold = True
+            if res.get(resource) is not None and res[resource] >= threshold:
+                log.info("Loot + walls: %s reached its wall trigger (%s / %s)",
+                         resource, f"{res[resource]:,}", f"{threshold:,}")
+                reached = True
+        if not reached and not has_threshold and any(walls.budget(bot, res).values()):
+            log.info("Loot + walls: trying available resources because a full threshold is unavailable")
+            reached = True
         if not reached:
             return False
         bot.status(account=acc["name"], action=BY_KEY["walls"].title, progress="")
-        return bool(with_recovery(bot, f"walls on {acc['name']}",
-                                  lambda: walls.run(bot, acc, allow_protected=True), attempts=2))
+        upgraded = with_recovery(bot, f"walls on {acc['name']}",
+                                 lambda: walls.run(bot, acc, allow_protected=True), attempts=2)
+        if not upgraded:
+            log.warning("Loot + walls: no walls were upgraded at the trigger; see the wall diagnostics above")
+            return False
+        return True
 
     rounds = bot.settings.get("repeat_rounds", 1)
     n = 0

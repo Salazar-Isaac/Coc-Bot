@@ -1,6 +1,7 @@
 """Looting: read storages, search for a base with enough loot, attack, come home."""
 
 import logging
+import re
 import time
 
 from .. import config
@@ -110,19 +111,42 @@ def start_search(bot):
         raise BotError("Army 'Attack!' button not found (army not ready?)")
 
 
+SCOUT_VALUE_WIDTH = 150
+SCOUT_OCR_MIN_CONFIDENCE = 0.75
+
+
+def _read_scout_number(frame, region):
+    """Read the loot digits without the adjacent temporary-boost icon or multiplier."""
+    x, y, width, height = region
+    number_region = (x, y, min(width, SCOUT_VALUE_WIDTH), height)
+    value = vision.digits.read(frame, number_region)
+    if value is not None:
+        return value
+
+    text, confidence = vision.text_reader.read_line(frame, number_region)
+    if confidence < SCOUT_OCR_MIN_CONFIDENCE:
+        return None
+    text = re.sub(r"[\W_]*\d+\s*x\s*$", "", text.strip(), flags=re.IGNORECASE)
+    digits = re.sub(r"\D", "", text)
+    return int(digits) if digits else None
+
+
 def stable_loot(bot, max_wait=2.0):
     """The scouted loot, read until two reads 0.25 s apart agree: the numbers count up for a
-    moment when a base appears, so a single early read could be too low."""
+    moment when a base appears, so a single early read could be too low. OCR fallback reads only
+    the number, excluding the temporary loot-boost icon and its multiplier."""
     end = time.monotonic() + max_wait
     prev = None
     while True:
         frame = bot.shot()
-        loot = {r: vision.digits.read(frame, bot.layout.region(f"scout.{r}")) for r in config.RESOURCES}
+        loot = {r: _read_scout_number(frame, bot.layout.region(f"scout.{r}")) for r in config.RESOURCES}
         if prev is not None and loot == prev and loot.get("gold") is not None:
             return loot
         if time.monotonic() > end:
-            # still changing or unreadable: one last careful read
-            return {r: bot.read_number(f"scout.{r}") for r in config.RESOURCES}
+            # Still changing or unreadable: one last careful read, including the OCR fallback.
+            frame = bot.shot()
+            return {r: _read_scout_number(frame, bot.layout.region(f"scout.{r}"))
+                    for r in config.RESOURCES}
         prev = loot
         control.sleep(0.25)
 
@@ -153,7 +177,7 @@ def search(bot, account=None):
     return None
 
 
-def attack_once(bot, account=None):
+def attack_once(bot, account=None, resources_before=None):
     """One full attack from the home village back to the home village.
     Returns the scouted loot, or None if no good base was found."""
     start_search(bot)
@@ -170,7 +194,26 @@ def attack_once(bot, account=None):
     bot.stats["attacks"] += 1
     if not go_home(bot, timeout=90):          # results -> reward chest -> home
         raise BotError("Did not get home after the battle")
+    after = home_resources(bot, account)
+    changes = _record_resource_change(bot, resources_before or {}, after)
+    if changes:
+        log.info("%s: attack net resource change: %s", account["name"] if account else "Current account",
+                 _fmt(changes))
     return loot
+
+
+def _record_resource_change(bot, before, after):
+    """Accumulate measurable home-storage changes for completed attacks."""
+    changes = {}
+    totals = bot.stats["loot"]
+    for resource in config.RESOURCES:
+        start, end = before.get(resource), after.get(resource)
+        if start is None or end is None:
+            continue
+        change = end - start
+        totals[resource] += change
+        changes[resource] = change
+    return changes
 
 
 def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=None, check_army=True,
@@ -208,10 +251,6 @@ def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=No
             if stuck >= s.get("stuck_attacks", 2):
                 log.info("%s: storages stopped growing -> treating as full", account["name"])
                 return "stuck"
-        if before is not None:
-            for r in config.RESOURCES:
-                if res.get(r) is not None and before.get(r) is not None and res[r] > before[r]:
-                    bot.stats["loot"][r] += res[r] - before[r]
         before = res
         if between is not None and between():
             before = None                            # been away: the storages are read afresh
@@ -219,7 +258,7 @@ def loot_until_full(bot, account, keep_going=False, between=None, max_attacks=No
         if check_army and not ensure_army(bot, account):  # only now: the account really is going to attack
             return "no_army"
         try:
-            if attack_once(bot, account) is not None:
+            if attack_once(bot, account, resources_before=res) is not None:
                 attacks += 1
         except NoGold as e:
             log.warning("%s: %s - not looted now", account["name"], e)
