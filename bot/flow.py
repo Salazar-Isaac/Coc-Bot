@@ -93,8 +93,10 @@ OPTIONS = [
            "gift", ("donate", "attack_all"), {"attack_all": "1-2"}),
     Option("home_upgrade", "Upgrade", "Home loot + upgrade", "Upgrade, loot until full, upgrade again (village)",
            "hammer", ("home_upgrade", "attack_all", "home_upgrade"), {"attack_all": LOOTERS, "home_upgrade": _UP}),
-    Option("loot_walls", "Upgrade", "Loot + walls", "Walls with what it has, loot until full, walls again (village)",
-           "blocks", ("walls", "attack_all", "walls"), {"attack_all": LOOTERS, "walls": _UP}),
+    Option("loot_walls", "Upgrade", "Loot + walls",
+           "Attack the current account; when gold or elixir reaches its Loot full threshold, buy walls with "
+           "elixir first, keeping gold for match entry fees. No account switching or army check",
+           "blocks", ("attack_all", "walls"), {}),
     Option("bb_upgrade", "Upgrade", "Builder loot + upgrade", "Upgrade, loot, upgrade again on the Builder Base",
            "hammer", ("bb_upgrade", "bb_attack", "bb_upgrade"), {"bb_attack": LOOTERS, "bb_upgrade": _UP}),
     Option("all_upgrade", "Upgrade", "Both loot + upgrade", "Village and Builder Base: upgrade, loot, upgrade",
@@ -200,8 +202,9 @@ DEFAULT_MIN_LOOT_TH = {
 
 DEFAULT_STEPS = {
     "attack_all": {"accounts": "1-15"},       # army, attack plan, max attack time: settings["loot"]
-    "loot_current": {"account": "", "battle_seconds": 60, "army_recipe": "", "attack_plan": "edrag_spread",
-                     "max_attacks": 0},       # account "" = the one open now; max_attacks 0 = until stopped
+    "loot_current": {"account": "", "battle_seconds": 60, "army_recipe": "", "check_army": True,
+                     "attack_plan": "edrag_spread", "max_attacks": 0},
+                    # account "" = the one open now; max_attacks 0 = until stopped
     "donate": {},                             # settings["donate"] and the roles on the Accounts list
     "bb_attack": {"accounts": "1-15"},        # army, battle time, limits: settings["builder"]
     "bb_attack_current": {},

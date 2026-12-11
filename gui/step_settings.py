@@ -479,6 +479,10 @@ class LootCurrentSettings(StepSettings):
         army.add(divider())
         self.recipe = recipe_edit()
         army.add(block("Army recipe", "Set before the first attack. Empty = keep the account's army.", self.recipe))
+        self.check_army = Toggle(checked=True)
+        army.add(SettingRow("Check army before attacking",
+                            "Verify the required troops and set the recipe if needed. Turn off to skip "
+                            "the check and recipe change.", self.check_army))
         army.add(divider())
         self.plan = PlanPicker()
         self.event_lavaloons = Toggle()
@@ -488,7 +492,7 @@ class LootCurrentSettings(StepSettings):
         army.add(SettingRow("Use event Lavaloon troops", "Deploy all troops from the unique troop-bar card "
                             "showing x50. Leave off when the event is not active.", self.event_lavaloons))
         self.cols.add(army, 1)
-        self._connect(self.account, self.max_attacks, self.battle_seconds, self.recipe, self.plan,
+        self._connect(self.account, self.max_attacks, self.battle_seconds, self.recipe, self.check_army, self.plan,
                       self.event_lavaloons)
         self.account.currentIndexChanged.connect(self._remember)
 
@@ -518,6 +522,7 @@ class LootCurrentSettings(StepSettings):
         self.max_attacks.setValue(int(st.get("max_attacks", 0) or 0))
         self.battle_seconds.setValue(int(st.get("battle_seconds", 60) or 60))
         self.recipe.setText(str(st.get("army_recipe", "") or ""))
+        self.check_army.setChecked(bool(st.get("check_army", True)))
         lo = settings.get("loot") or {}
         self.plan.reload(st.get("attack_plan") or "edrag_spread", lo.get("attack_strategy_options") or {})
         self.event_lavaloons.setChecked(bool(lo.get("event_lavaloons", False)))
@@ -527,6 +532,7 @@ class LootCurrentSettings(StepSettings):
         st["account"] = self.account.currentData() or ""
         st["battle_seconds"] = self.battle_seconds.value()
         st["army_recipe"] = self.recipe.text().strip()
+        st["check_army"] = self.check_army.isChecked()
         st["attack_plan"] = self.plan.plan()
         st["max_attacks"] = self.max_attacks.value()
         lo = settings.setdefault("loot", {})
@@ -696,9 +702,10 @@ class WallsSettings(StepSettings):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.who = Card("Accounts and resources", "The cheapest walls first, as many at once as the storages pay "
-                        "for (the game's Upgrade More): a batch with gold, a batch with elixir, then the next "
-                        "level. Walls take no builder.", icon="blocks", color=STEP_COLORS["walls"])
+        self.who = Card("Wall upgrades", "Batch-buys the cheapest walls when loot passes a threshold you set. "
+                        "In Loot + walls, either gold or elixir reaching its Loot full threshold triggers a "
+                        "wall upgrade; elixir is spent first, while enough gold is kept for match entry fees.",
+                        icon="blocks", color=STEP_COLORS["walls"])
         self.accounts_field = AccountsField()
         self.accounts_field.step = self.key
         self.who.add(self.accounts_field)
@@ -709,8 +716,9 @@ class WallsSettings(StepSettings):
                                 self.keep_gold, 150))
         self.who.add(SettingRow("Keep elixir", "Never spent on walls (0 = all of it may go into walls)",
                                 self.keep_elixir, 150))
-        b = Banner("<b>Never with gems.</b> Before Okay the total on the Upgrade button and the amount the game "
-                   "asks for are both checked against what may be spent.", "success")
+        b = Banner("Walls are bought in batches using the game's Upgrade More. <b>Never with gems.</b> Before Okay "
+                   "the total on the Upgrade button and the amount the game asks for are both checked against what "
+                   "may be spent.", "success")
         b.icon.setPixmap(icons.pixmap("shield", T.GREEN, 18))
         self.who.add(b)
         self.cols.add(self.who, 0)
@@ -827,8 +835,11 @@ class GeneralSettings(StepSettings):
         card.add(SettingRow("When an account is full", control=self.when_full, control_width=190))
         card.add(SettingRow("When the run ends", control=self.when_done, control_width=190))
         card.add(SettingRow("Rounds over the flow", "0 = Forever", self.rounds, 120))
+        self.verbose_logging = Toggle()
+        card.add(SettingRow("Verbose logging", "Show detailed decision and recognition messages in the logs",
+                    self.verbose_logging))
         self.cols.add(card, 0)
-        self._connect(self.when_full, self.when_done, self.rounds)
+        self._connect(self.when_full, self.when_done, self.rounds, self.verbose_logging)
 
     def detail(self):
         return ""
@@ -837,11 +848,13 @@ class GeneralSettings(StepSettings):
         self.when_full.select(settings.get("when_full", "switch"))
         self.when_done.select(settings.get("when_done", "nothing"))
         self.rounds.setValue(int(settings.get("repeat_rounds", 1) or 0))
+        self.verbose_logging.setChecked(settings.get("verbose_logging", False))
 
     def apply(self, settings, accounts):
         settings["when_full"] = self.when_full.currentData()
         settings["when_done"] = self.when_done.currentData()
         settings["repeat_rounds"] = self.rounds.value()
+        settings["verbose_logging"] = self.verbose_logging.isChecked()
 
 
 BODIES = {"attack_all": AttackAllSettings, "base_choice": BaseChoiceSettings, "loot_current": LootCurrentSettings,

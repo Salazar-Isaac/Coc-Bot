@@ -1,4 +1,4 @@
-"""Wall upgrades: many walls at once, paid with gold and with elixir - only while a builder is free.
+"""Wall upgrades: many walls at once, paid with elixir first and then gold.
 
 The Build panel (sorted "Cost Min") lists the walls per level, priced per wall and without a time
 ("Wall x 216 - 20,000"). Tapping that row selects a wall of that level (the camera goes to it) and
@@ -214,6 +214,37 @@ def _selected(bot, bar, tries=3):
     return None
 
 
+def _select_wall_controls(bot, row, account, bars):
+    """Tap the wall row and retry once if its wall-specific controls do not appear."""
+    title = ""
+    for attempt in range(2):
+        log.info("Walls: tapping builder-list row %s (%s each), attempt %d/2",
+                 row.get("name") or "wall", f"{row['cost']:,}", attempt + 1)
+        if not panel.goto_row(bot, MAIN, row, account=account):
+            title = ""
+        else:
+            bot.sleep(1.2)
+            bar = bars.get("normal")
+            title = _title(bot, bar) if bar else ""
+            if (bar and bar.get("more") is not None and len(bar["slots"]) >= 4
+                    and "wall" in title.lower().replace(" ", "")):
+                return bar, title
+            for _ in range(2):
+                bar = read_bar(bot.shot())
+                if bar and bar.get("more") is not None and len(bar["slots"]) >= 4:
+                    title = _title(bot, bar)
+                    if "wall" in title.lower().replace(" ", ""):
+                        bars["normal"] = bar
+                        log.debug("Wall buttons at %s (labels: %s), title '%s'",
+                                  bar["slots"], ", ".join(bar["texts"]), title)
+                        return bar, title
+                bot.sleep(0.8)
+        if attempt == 0:
+            log.warning("Walls: wall row was not confirmed selected; retrying the row tap")
+            bars.clear()
+    return None, title
+
+
 def _okay(bot, res, total, money):
     """The game's "Upgrade Walls ... for 40000 Gold?" is open: Okay only if it names this resource and an
     amount within what may be spent (normally exactly the expected total). True if the walls were paid."""
@@ -250,33 +281,18 @@ def _okay(bot, res, total, money):
     return True
 
 
-def batch(bot, row, res, want, money, bars):
+def batch(bot, row, res, want, money, bars, account):
     """Select `want` walls of the row's level and pay them with `res` (at most `money`). The panel
     must be open with the row's page on screen (or it is found again). bars: the button places read
     this visit (filled on the first batch). Returns how many were upgraded.
     The number selected is read from the title ('Wall (Level 16)x 6'), the price of one wall from the
     list and the button (it must agree), so a misread price never selects more than the storage pays."""
-    if not panel.goto_row(bot, MAIN, row):
-        log.info("Walls: the %s row is not in the list any more", row.get("name") or "wall")
+    bar, title = _select_wall_controls(bot, row, account, bars)
+    if not bar or not bar.get("more") or len(bar["slots"]) < 4:
+        log.info("Walls: no 'Upgrade More' under the selected wall (labels: %s)",
+                 ", ".join(bar["texts"]) if bar else "none")
+        bot.save_error("walls-no-buttons")
         return 0
-    bot.sleep(1.2)                                     # the camera moves to the wall, the buttons slide in
-    bar = bars.get("normal")
-    title = _title(bot, bar) if bar else ""
-    if "wall" not in title.lower().replace(" ", ""):
-        bar = None
-        for _ in range(2):                             # read the buttons by their labels
-            bar = read_bar(bot.shot())
-            if bar and bar["more"]:
-                break
-            bot.sleep(0.8)
-        if not bar or not bar["more"] or len(bar["slots"]) < 4:
-            log.info("Walls: no 'Upgrade More' under the selected wall (labels read: %s)",
-                     ", ".join(bar["texts"]) if bar else "none")
-            bot.save_error("walls-no-buttons")
-            return 0
-        bars["normal"] = bar
-        title = _title(bot, bar)
-        log.debug("Wall buttons at %s (labels: %s), title '%s'", bar["slots"], ", ".join(bar["texts"]), title)
     if "wall" not in title.lower().replace(" ", ""):
         log.warning("Walls: '%s' was selected, not a wall: nothing done", title)
         bot.save_error("walls-not-a-wall")
@@ -349,29 +365,12 @@ def batch(bot, row, res, want, money, bars):
 
 
 # ----------------------------------------------------------------------------- one visit
-def free_builder(bot, account):
-    """Walls only while a builder is free: the builder counter (free / all) on the village."""
-    counter = village.read_counter(bot, "builders")
-    if not counter:
-        bot.sleep(1.0)
-        counter = village.read_counter(bot, "builders")
-    if not counter:
-        log.info("%s: the builders could not be read - no walls now", account["name"])
-        return False
-    if counter[0] <= 0:
-        log.info("%s: no free builder (%d/%d) - no walls now", account["name"], *counter)
-        return False
-    return True
-
-
-def run(bot, account, max_batches=MAX_BATCHES):
+def run(bot, account, max_batches=MAX_BATCHES, allow_protected=False):
     """Put the account's gold and elixir (above what is kept) into walls, the cheapest level first,
-    many walls per batch - only while a builder is free. Returns the number of walls upgraded."""
+    many walls per batch. Walls do not need a free builder. Returns the number of walls upgraded."""
     if not go_home(bot):
         return 0
-    if upgrades.refuse(bot, account, "wall upgrades"):
-        return 0
-    if not free_builder(bot, account):
+    if upgrades.refuse(bot, account, "wall upgrades", allow_protected=allow_protected):
         return 0
     have = loot.home_resources(bot)
     money = budget(bot, have)
@@ -399,13 +398,12 @@ def run(bot, account, max_batches=MAX_BATCHES):
         pages[account["name"]] = row.get("page", 0)
         page = max(0, row.get("page", 0) - 1)
         per = row["cost"]
-        payers = sorted((r for r in RESOURCES if money[r] >= per and (per, r) not in failed),
-                        key=lambda r: -money[r])          # the fuller one first: both get used
+        payers = [r for r in ("elixir", "gold") if money[r] >= per and (per, r) not in failed]
         if not payers:
             break
         res = payers[0]
         left = _count(row.get("name")) or 10_000
-        n = batch(bot, row, res, min(left, money[res] // per), money[res], bars)
+        n = batch(bot, row, res, min(left, money[res] // per), money[res], bars, account)
         if n:
             done += n
             money[res] -= n * per

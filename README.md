@@ -5,7 +5,9 @@ Clash of Clans bot with a window, for Google Play Games on PC or Android over AD
 
 ## Setup (once)
 
-1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
+1. Install **Python 3.12** from python.org (tick "Add python.exe to PATH"; Python 3.10+ is also
+   supported). The setup and build scripts prefer Python 3.12 when it is installed; the run script
+   uses it too.
 2. Double-click **`setup.bat`**. It installs the packages from `requirements.txt` (no virtual
    environment), checks everything with `tools/check_setup.py` and can put a **Coc-Bot** shortcut on
    the desktop.
@@ -29,6 +31,7 @@ available. The build carries over existing settings, accounts and attack plans f
 |---|---|
 | **Loot all accounts** | Switches through the enabled accounts (roles ticked on the Loot page) and loots each until its watched storages are full. |
 | **Loot current account only** | Loots the open account. With "When full: Wait for me" you spend the resources, press Continue (F8) and it loots again. |
+| **Loot + walls** | Stays on the open account, loots without switching accounts or checking the army, and upgrades the cheapest affordable walls when gold or elixir reaches its full threshold. Wall spending keeps the configured gold reserve for search fees; an unknown Town Hall uses measured storage capacity when available, and tries spendable resources if no threshold can be determined. |
 | **Loot + Donate cycle** | Like XpIncrease, always starting on Main: not enough elixir for a whole round ("Main keeps at least" + what the last round cost) → Main and the Looter accounts loot until full. Enough → Main first donates to requests that are still open, then every Looter / "Loot + request" / Feeder account empties its Clan Castle and requests → Main donates → repeat while the elixir covers another round → loot again. |
 | **Donate only** | The same without looting: stops when Main's elixir is too low for a round. |
 | **Builder Base current account** | Farms only the account already open in the game. It does not open the account switcher. |
@@ -83,25 +86,19 @@ differs.
 The **Valkyries / Sneaky Goblins / Super Minions** plan selects the primary troop with its configured
 key/slot and deploys it with individual taps clockwise around safe points just outside the detected
 base footprint; it never drags the camera. Available heroes are spread around the same perimeter,
-then their abilities are activated. The plan also deploys an optional Super Dragon, an available siege
-<<<<<<< HEAD
-machine, and one Earthquake click per spell in a small circle around the detected base center. On ADB, put the
-main troop in slot 1, siege in slot 3, heroes in slots 4-9, and Earthquake in slot 10. Capture the
-Super Dragon, Log Launcher, and Siege Barracks troop-card templates to recognize the
-optional Super Dragon and prioritize Log Launcher over Siege Barracks; without siege templates, the
-plan deploys the first detected siege card (or its configured slot on ADB).
+then their abilities are activated. The plan also deploys an optional Super Dragon and one available
+siege machine, prioritizing the Log Launcher over the Siege Barracks. Earthquake spells are deployed one at a time
+in a small circle around the detected base center, with the stack count checked after every tap; if the
+count cannot be read, the bot skips them rather than guessing. On ADB, put the main troop in slot 1,
+siege in slot 3, heroes in slots 4-9, and Earthquake in slot 10. Capture the Super Dragon, Log Launcher,
+and Siege Barracks troop-card templates to recognize the optional Super Dragon and prioritize Log
+Launcher over Siege Barracks; without siege templates, the plan deploys the first detected siege card
+(or its configured slot on ADB).
 The attack-plan selector shows that plan's applicable tuning sliders with numeric inputs; values are
 saved separately per strategy. For example, perimeter plans tune deployment-point count, the Valkyrie
 plan also tunes Earthquake circle radius, and Troop Spam tunes swipe duration. Custom plans can add
 `tunable_options` entries in `config/attack_plans.json`; each entry defines a `key`, `label`, `min`,
 `max`, `step`, and `default`, with optional `description` and `suffix`.
-=======
-machine, and 11 Earthquake clicks. On ADB, put the main troop in slot 1, siege in slot 3, heroes in
-slots 4-9, and Earthquake in slot 10. Choose Curve or Random region under **Earthquake placement**.
-Capture the Super Dragon, Log Launcher, and Siege Barracks troop-card templates to recognize the
-optional Super Dragon and prioritize Log Launcher over Siege Barracks; without siege templates, the
-plan deploys the first detected siege card (or its configured slot on ADB).
->>>>>>> 6622c70713e7caacfe178610ec471859ebe67475
 
 ## Village chores (Village page)
 
@@ -124,6 +121,9 @@ donates to your own accounts.
 Dashboard (mode, options, Start / Pause F9 / Continue F8 / Stop F10, live stats and log) ·
 Accounts · Loot · Donate · Village · Device · Templates · Logs.
 Emergency stop: F10, or push the mouse into a screen corner.
+
+At the end of each run, the log reports measured net gold and elixir changes across completed attack
+cycles (search fees are included; wall-upgrade costs are reported separately in the wall log).
 
 ## How it works
 

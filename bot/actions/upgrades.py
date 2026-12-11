@@ -325,12 +325,13 @@ def _affordable(r, have):
 # --- main village ----------------------------------------------------------------------------------
 
 
-def refuse(bot, account, what):
+def refuse(bot, account, what, allow_protected=False):
     """The last check before anything is upgraded or researched: never on accounts 1-2 (Main, Omi ji),
-    and never when the game shows a protected account's own in-game name (a switch that went wrong)."""
+    unless explicitly allowed, and never when the game shows a protected account's own in-game name
+    (a switch that went wrong)."""
     from ..flow import protected
     from .account import read_player, same_name
-    if protected(account, bot.accounts):
+    if protected(account, bot.accounts) and not allow_protected:
         log.warning("%s is account 1-2 / Main / Looter: no %s there, ever", account["name"], what)
         return True
     seen = read_player(bot)

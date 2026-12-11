@@ -7,15 +7,18 @@ echo   Coc-Bot setup
 echo ============================================
 echo.
 
-rem --- find Python (python on PATH, else the py launcher) ---
+rem --- prefer Python 3.12, then fall back to another installed Python ---
 set "PY="
-python --version >nul 2>&1 && set "PY=python"
+py -3.12 --version >nul 2>&1 && set "PY=py -3.12"
+if not defined PY (
+    python --version >nul 2>&1 && set "PY=python"
+)
 if not defined PY (
     py -3 --version >nul 2>&1 && set "PY=py -3"
 )
 if not defined PY (
     echo Python was not found.
-    echo Install Python 3.10 or newer from https://www.python.org/downloads/
+    echo Install Python 3.12 (recommended) or Python 3.10 or newer from https://www.python.org/downloads/
     echo and tick "Add python.exe to PATH" during the install. Then run setup.bat again.
     echo.
     pause

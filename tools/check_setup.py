@@ -29,7 +29,7 @@ def check_python():
     v = sys.version_info
     if platform.system() != "Windows":
         line(FAIL, f"Windows is required (this is {platform.system()})")
-    if v < (3, 9):
+    if v < (3, 10):
         line(FAIL, f"Python {v.major}.{v.minor} is too old: install Python 3.10 or newer")
     else:
         line(OK, f"Python {v.major}.{v.minor}.{v.micro} ({sys.executable})")

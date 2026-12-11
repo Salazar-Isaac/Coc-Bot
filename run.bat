@@ -1,6 +1,20 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+where pyw >nul 2>&1
+if not errorlevel 1 (
+    pyw -3.12 --version >nul 2>&1
+    if not errorlevel 1 (
+        start "" pyw -3.12 main.py %*
+        exit /b
+    )
+)
+set "PYW="
+for /f "delims=" %%P in ('py -3.12 -c "import os,sys; print(os.path.join(os.path.dirname(sys.executable), 'pythonw.exe'))" 2^>nul') do set "PYW=%%P"
+if exist "%PYW%" (
+    start "" "%PYW%" main.py %*
+    exit /b
+)
 where pythonw >nul 2>&1
 if not errorlevel 1 (
     start "" pythonw main.py %*
