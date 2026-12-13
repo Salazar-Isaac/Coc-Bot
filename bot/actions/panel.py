@@ -32,6 +32,7 @@ STEP = 600                            # one page: the list moves exactly as far 
 # ----------------------------------------------------------------------------- open / sort
 def open_menu(bot, where):
     """Open the side panel on this menu's tab, scrolled to the top. True if it is open."""
+    AT["page"] = None
     if bot.exists("build/close"):
         bot.tap_point("build.close")
         bot.sleep(0.6)
@@ -40,6 +41,10 @@ def open_menu(bot, where):
         return False
     bot.tap_point(where["tab"])
     bot.sleep(0.9)
+    if not _scroll_to_top(bot):
+        log.warning("Could not reset the %s list to its first page", where["tab"].split(".")[-1])
+        return False
+    AT["page"] = 0
     return True
 
 
@@ -123,7 +128,20 @@ def _line(frame, b):
     return text
 
 
-def read_page(frame, want_name=None):
+def _read_price(frame, box):
+    value = vision.digits.read(frame, box)
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    text, confidence = vision.text_reader.read_line(frame, box)
+    digits = re.sub(r"\D", "", text)
+    if confidence >= 0.6 and 4 <= len(digits) <= 12:
+        value = int(digits)
+        log.debug("Price digit templates missed; text OCR recovered %s", f"{value:,}")
+        return value
+    return None
+
+
+def read_page(frame, want_name=None, include_red_costs=False):
     """Rows with a price on one page of the open panel, and the times of the upgrades in progress.
     want_name(row) decides which rows get their name read (default: affordable-looking ones).
     Returns (rows, progress_seconds)."""
@@ -141,10 +159,17 @@ def read_page(frame, want_name=None):
         if i in used:
             continue
         below = next((j for j in range(i + 1, len(right)) if 15 * sx <= right[j][1] - b[1] <= 45 * sx), None)
-        timeless = below is None
         if below is not None:
-            used.add(below)
-            price = right[below]
+            text = _line(frame, b)
+            is_time = timers.parse_time(text) is not None
+            is_amount = len(re.sub(r"\D", "", text)) >= 3
+            if is_time or not is_amount:
+                used.add(below)
+                price = right[below]
+                timeless = False
+            else:
+                price = b
+                timeless = True
         else:                                               # one line only: a time in progress, or a price
             text = _line(frame, b)                           # with no time (walls), or FREE
             secs = timers.parse_time(text)
@@ -159,6 +184,7 @@ def read_page(frame, want_name=None):
             if len(re.sub(r"\D", "", text)) < 3 or re.search(r"[A-Za-z]", text):
                 continue
             price = b
+            timeless = True
         px, py, pw, ph = price
         if py + ph > region[1] + region[3] - 10 * sx:
             continue                                        # cut off at the bottom
@@ -168,7 +194,8 @@ def read_page(frame, want_name=None):
             continue                                        # its name is cut off at the top
         res = upgrades._resource_right(frame, price)
         red = village._is_red(frame, price)
-        cost = None if red else vision.digits.read(frame, (px - 4, py - 2, pw + 8, ph + 4))
+        cost = (_read_price(frame, (px - 4, py - 2, pw + 8, ph + 4))
+                if include_red_costs or not red else None)
         new = any(abs(n[1] - py) < 25 * sx and n[2] < 75 * sx for n in names)   # the short "New" under the name
         row = {"cost": cost, "res": res, "red": red, "new": new, "name": None, "base": None,
                "timeless": timeless,                        # a price with no time: walls (done at once)
@@ -218,12 +245,19 @@ def _scroll(bot, check=True, up=False):
     return False                                    # did not move twice: the end of the list
 
 
+def _scroll_to_top(bot, max_pages=32):
+    for _ in range(max_pages):
+        if not _scroll(bot, up=True):
+            return True
+    return False
+
+
 # ----------------------------------------------------------------------------- whole list
 AT = {"page": None}                     # the page of the open panel on screen now (for a direct tap)
 
 
 def scan(bot, where, have, need=("gold", "elixir"), full=False, account=None, max_pages=16, stop_when=None,
-         start_page=0, want=None):
+         start_page=0, want=None, include_red_costs=False):
     """Read the panel's list from the top. With the list sorted cheapest first, reading stops once
     every resource in `need` has shown a price the account cannot pay (all later ones cost more).
     full=True reads to the end and every row's name (for "is anything of the plan still listed?").
@@ -240,7 +274,7 @@ def scan(bot, where, have, need=("gold", "elixir"), full=False, account=None, ma
     if want is None and full:
         want = lambda r: r["res"] in RESOURCES             # noqa: E731
     complete = False
-    progress = read_page(bot.shot(), lambda r: False)[1] if start_page else []
+    progress = read_page(bot.shot(), lambda r: False, include_red_costs=include_red_costs)[1] if start_page else []
     for _ in range(start_page if is_sorted else 0):
         _scroll(bot, check=False)
     if start_page and is_sorted:
@@ -248,12 +282,13 @@ def scan(bot, where, have, need=("gold", "elixir"), full=False, account=None, ma
     first = start_page if is_sorted else 0
     for page in range(first, first + max_pages):
         control.checkpoint()
-        rows, prog = read_page(bot.shot(), want)
+        rows, prog = read_page(bot.shot(), want, include_red_costs=include_red_costs)
         AT["page"] = page
         if page == 0:
             progress = prog
         for r in rows:
-            key = (r["base"], r["cost"], r["res"], r["red"], r["new"])
+            key = (r["base"], r["cost"], r["res"], r["red"], r["new"],
+                   r.get("name") if r.get("base") == "wall" else None)
             if key in seen:
                 continue                                    # the half-page scroll shows rows twice
             seen.add(key)
@@ -287,6 +322,7 @@ def goto_row(bot, where, item, account=None):
     page = int(item.get("page", 0))
     for _ in range(page):                                   # the list moves exactly a page per swipe
         _scroll(bot, check=False)
+    AT["page"] = page
     bot.sleep(0.3)
     for attempt in range(4):                                # its page; then a bit higher (a row above it may
         control.checkpoint()                                # be gone), then further down
@@ -297,20 +333,31 @@ def goto_row(bot, where, item, account=None):
 
         rows, _ = read_page(bot.shot(), want)
         same = [r for r in rows if r["base"] == item["base"] and r["new"] == item.get("new", False)]
+        if item.get("base") == "wall":
+            expected = re.search(r"x\s*(\d+)\s*$", item.get("name") or "", re.I)
+            if expected:
+                def quantity(name):
+                    match = re.search(r"x\s*(\d+)\s*$", name or "", re.I)
+                    return match.group(1) if match else None
+                same = [r for r in same if quantity(r.get("name")) == expected.group(1)]
         if same:
             hit = min(same, key=lambda r: abs((r["cost"] or 0) - item["cost"]))
             if hit["cost"] and hit["cost"] != item["cost"]:
                 log.info("%s: price changed from %s to %s", item["name"], f"{item['cost']:,}", f"{hit['cost']:,}")
                 item["cost"] = hit["cost"]
             bot.tap(*hit["tap"], jitter=2)
+            AT["page"] = None
             return True
         if attempt == 0 and page > 0:
             x, y, w, h = space.region(*PANEL)
             cx, low = x + w // 2, y + h - space.s(80)
             bot.swipe((cx, low - space.s(STEP // 2)), (cx, low), 600)     # half a page back up
             bot.sleep(0.45)
+            AT["page"] = None
         elif not _scroll(bot):
             break
+        else:
+            AT["page"] = None
     return False
 
 

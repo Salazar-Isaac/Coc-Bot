@@ -257,6 +257,18 @@ class LivePanel(QFrame):
             self.stat_boxes[key] = box
             box.setVisible(key in ALWAYS_STATS)
             line.addWidget(box)
+        self.wall_gold_box = QWidget()
+        wall_gold_lay = QHBoxLayout(self.wall_gold_box)
+        wall_gold_lay.setContentsMargins(0, 0, 0, 0)
+        wall_gold_lay.setSpacing(4)
+        self.wall_gold_label = label("Wall gold", "small")
+        self.wall_gold_value = CountLabel(fmt_short, role="metric")
+        self.wall_gold_value.setFont(T.font(9.5, QFont.DemiBold))
+        wall_gold_lay.addWidget(self.wall_gold_label)
+        wall_gold_lay.addWidget(ResourceIcon("gold", 15))
+        wall_gold_lay.addWidget(self.wall_gold_value)
+        self.wall_gold_box.setVisible(False)
+        line.addWidget(self.wall_gold_box)
         line.addWidget(_Sep())
         clock = QLabel()
         clock.setPixmap(icons.pixmap("clock", T.TEXT_MUTED, 13))
@@ -367,6 +379,17 @@ class LivePanel(QFrame):
                 if key in s:
                     v.set_value(s.get(key) or 0)
                 self.stat_boxes[key].setVisible(key in ALWAYS_STATS or bool(v.value()))
+        if "wall_gold_needed" in st:
+            amount = st.get("wall_gold_needed")
+            self.wall_gold_value.set_value(amount)
+            self.wall_gold_box.setVisible(isinstance(amount, int) and not isinstance(amount, bool))
+            complete = st.get("wall_gold_estimate_complete", False)
+            self.wall_gold_label.setText("Wall gold" if complete else "Wall gold ~")
+            profile_name = st.get("wall_gold_profile") or "current profile"
+            account_name = st.get("wall_gold_account") or "current account"
+            self.wall_gold_box.setToolTip(f"Gold-equivalent cost of remaining walls for {account_name} "
+                                          f"on profile {profile_name}."
+                                          + ("" if complete else " Estimate is incomplete."))
         if st.get("waiting"):
             self._waiting = True
             key = self._keys.get("continue", "").upper()

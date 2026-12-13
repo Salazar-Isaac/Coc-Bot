@@ -61,7 +61,7 @@ UPGRADE_STEPS = ("home_upgrade", "walls", "bb_upgrade", "home_research", "bb_res
 @dataclass(frozen=True)
 class Option:
     key: str
-    group: str            # "Loot", "Donate", "Upgrade"
+    group: str            # "Loot", "Donate", "Upgrade", "Test"
     title: str
     description: str
     icon: str
@@ -106,6 +106,10 @@ OPTIONS = [
            "for the next Raid Weekend in between", "castle", ("raid",), {"raid": ("main", "loot", "both", "feeder")}),
     Option("upgrade_only", "Upgrade", "Upgrade only", "Free builders to work in both villages, no attacks",
            "hammer", ("home_upgrade", "bb_upgrade"), {"home_upgrade": _UP, "bb_upgrade": _UP}),
+    Option("test_walls", "Test", "Test wall buying",
+           "Buy all affordable wall batches per selected account and log each decision. This spends resources; "
+           "choose one account in Walls settings for a single-account test.",
+           "blocks", ("walls",), {}),
 ]
 OPTION = {o.key: o for o in OPTIONS}
 DEFAULT_OPTION = "loot_all"

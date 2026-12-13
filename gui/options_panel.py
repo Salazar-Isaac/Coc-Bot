@@ -26,6 +26,7 @@ GROUP_LOOK = {
     "Donate": (T.ELIXIR_HI, "Donate"),
     "Upgrade": (T.GREEN, "Upgrade · accounts 1-2 (Main, Looter) are never upgraded"),
     "Raid": ("#ff9f43", "Raid · Clan Capital, Friday to Monday"),
+    "Test": (T.BLUE, "Test · may spend game resources"),
 }
 
 
@@ -102,7 +103,7 @@ class OptionsPanel(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.cards = {}
-        for name in ("Loot", "Donate", "Upgrade", "Raid"):
+        for name in ("Loot", "Donate", "Upgrade", "Raid", "Test"):
             color, head = GROUP_LOOK[name]
             cap = label(head.upper(), "caption")
             cap.setContentsMargins(2, 8 if self.cards else 0, 0, 2)

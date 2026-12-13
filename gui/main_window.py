@@ -332,6 +332,7 @@ class MainWindow(QMainWindow):
         self.bridge.hotkey.connect(self._hotkey)
         self.bridge.task_done.connect(self._task_done)
 
+        self.live.update_status(self._saved_wall_estimate())
         self.hotkeys = Hotkeys(self.bridge)
         self._start_hotkeys()
         self.templates_tab.set_extra_items(self.settings.get("donate", {}).get("items", []))
@@ -451,9 +452,37 @@ class MainWindow(QMainWindow):
             vision.digits.reload()
             layout.reload()
             self.templates_tab.refresh()
+        self.live.update_status(self._saved_wall_estimate())
         self._start_hotkeys()
         self.templates_tab.set_extra_items(self.settings.get("donate", {}).get("items", []))
         self._update_badges()
+
+    def _saved_wall_estimate(self):
+        profile_name = str(self.settings.get("profile") or profile.name)
+        state = config.load_state()
+        if not isinstance(state, dict):
+            state = {}
+        wall_progress = state.get("wall_progress")
+        if not isinstance(wall_progress, dict):
+            wall_progress = {}
+        profile_data = wall_progress.get(profile_name)
+        if not isinstance(profile_data, dict):
+            profile_data = {}
+        account_name = profile_data.get("last_account")
+        if not isinstance(account_name, str):
+            account_name = None
+        accounts = profile_data.get("accounts")
+        if not isinstance(accounts, dict):
+            accounts = {}
+        record = accounts.get(account_name)
+        if not isinstance(record, dict):
+            record = {}
+        amount = record.get("gold_needed")
+        if not isinstance(amount, int) or isinstance(amount, bool):
+            amount = None
+        return {"wall_gold_needed": amount, "wall_gold_account": account_name,
+                "wall_gold_profile": profile_name, "wall_gold_estimate_complete":
+                    bool(record.get("estimate_complete", False))}
 
     def _start_hotkeys(self):
         keys = dict(self.settings["hotkeys"])

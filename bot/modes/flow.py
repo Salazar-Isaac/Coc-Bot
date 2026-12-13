@@ -419,7 +419,14 @@ def _run_step(bot, ctx, key, acc):
         with_recovery(bot, f"upgrades on {name}", lambda: upgrades.run(
             bot, acc, max_count=cfg.get("max_per_visit", 5), buildings=cfg.get("buildings") or []), attempts=2)
     elif key == "walls":
-        with_recovery(bot, f"walls on {name}", lambda: walls.run(bot, acc), attempts=2)
+        test = bot.settings.get("option") == "test_walls"
+        if test:
+            log.info("Wall test: buying all affordable batches on %s; automatic retry disabled to avoid duplicate buys",
+                     name)
+        with_recovery(bot, f"walls on {name}",
+                      lambda: walls.run(bot, acc, max_batches=walls.MAX_BATCHES, verbose=True)
+                      if test else walls.run(bot, acc),
+                      attempts=1 if test else 2)
     elif key == "home_research":
         with_recovery(bot, f"research on {name}", lambda: research.run(bot, acc, cfg.get("research") or []),
                       attempts=2)
